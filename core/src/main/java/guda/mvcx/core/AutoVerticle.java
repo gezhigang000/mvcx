@@ -24,7 +24,6 @@ import io.vertx.ext.web.templ.TemplateEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -52,7 +51,7 @@ public class AutoVerticle extends AbstractVerticle {
         StaticHandler staticHandler = StaticHandler.create();
         staticHandler.setAllowRootFileSystemAccess(true);
         staticHandler.setWebRoot(config().getString("assets.dir"));
-        if("env".equals(config().getString(JsonConfigUtil.envKey))||"test".equals(config().getString(JsonConfigUtil.envKey))){
+        if ("env".equals(config().getString(JsonConfigUtil.envKey)) || "test".equals(config().getString(JsonConfigUtil.envKey))) {
             staticHandler.setCachingEnabled(false);
         }
 
@@ -60,25 +59,35 @@ public class AutoVerticle extends AbstractVerticle {
 
         router.route().handler(new DefaultCookieHandlerImpl());
 
+        JsonObject cookieConfig = config().getJsonObject(JsonConfigUtil.cookieKey);
+
+        //默认六小时
+        long sessionTimeOut = 6 * 60 * 60 * 1000;
         SessionStore store = LocalSessionStore.create(vertx);
+        if (cookieConfig.getLong("maxAge").longValue() > 0) {
+            sessionTimeOut = cookieConfig.getLong("maxAge") * 1000;
+        }
         SessionHandler sessionHandler = SessionHandler.create(store);
+        sessionHandler.setSessionTimeout(sessionTimeOut);
         router.route().handler(sessionHandler);
 
-        JsonObject cookieConfig = config().getJsonObject(JsonConfigUtil.cookieKey);
+
         router.route().handler(new CookieStoreSessionImpl(cookieConfig.getString("domain"), cookieConfig.getString("path"),
                 cookieConfig.getBoolean("secure"), cookieConfig.getBoolean("httpOnly"), cookieConfig.getLong("maxAge"),
-                cookieConfig.getString("sessionKey"), cookieConfig.getString("checkKey"), cookieConfig.getString("encryptSalt"),getCookieExcludePath(cookieConfig)));
+                cookieConfig.getString("sessionKey"), cookieConfig.getString("checkKey"), cookieConfig.getString("encryptSalt"), getCookieExcludePath(cookieConfig)));
 
         //page auth
         JsonObject authConfig = config().getJsonObject(JsonConfigUtil.authKey);
-        if (authConfig!=null&&authConfig.getBoolean(JsonConfigUtil.usePageAuthKey) && authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey) != null) {
-            router.route().handler(new PageAuthCheckHandler(authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey),getAuthExcludePath(authConfig)));
+        if (authConfig != null && authConfig.getBoolean(JsonConfigUtil.usePageAuthKey) && authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey) != null) {
+            router.route().handler(new PageAuthCheckHandler(authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey), getAuthExcludePath(authConfig)));
         }
         //page auth end
         router.route().handler(BodyHandler.create());
 
         //必须在CookieStoreSessionImpl，BodyHandler后面执行
-        router.route().handler(CSRFHandler.create(UUID.randomUUID().toString()));
+        CSRFHandler csrfHandler = CSRFHandler.create(UUID.randomUUID().toString());
+        csrfHandler.setTimeout(sessionTimeOut);
+        router.route().handler(csrfHandler);
 
         TemplateEngine engine = new ExtFreeMarkerEngineImpl(config());
         List<RouteAction> routeList = appContext.getAllRouteActionList();
@@ -124,35 +133,30 @@ public class AutoVerticle extends AbstractVerticle {
         server.requestHandler(router::accept).listen(config().getInteger("http.port"));
     }
 
-    private List<String> getCookieExcludePath(JsonObject cookieConfig){
-        if(cookieConfig==null){
+    private List<String> getCookieExcludePath(JsonObject cookieConfig) {
+        if (cookieConfig == null) {
             return Collections.emptyList();
         }
         JsonArray jsonArray = cookieConfig.getJsonArray(JsonConfigUtil.cookieExcludeKey);
-        if(jsonArray==null){
+        if (jsonArray == null) {
             return Collections.emptyList();
         }
         return jsonArray.getList();
 
     }
 
-    private List<String> getAuthExcludePath(JsonObject authConfig){
-        if(authConfig==null){
+    private List<String> getAuthExcludePath(JsonObject authConfig) {
+        if (authConfig == null) {
             return Collections.emptyList();
         }
         JsonArray jsonArray = authConfig.getJsonArray(JsonConfigUtil.authExcludeKey);
-        if(jsonArray==null){
+        if (jsonArray == null) {
             return Collections.emptyList();
         }
         return jsonArray.getList();
 
     }
 
-    public static void main(String[] args){
-        String s="assets/css/font-awesome-4.7.0/fonts/fontawesome-webfont.woff?v=4.7.0";
-        Pattern pattern=Pattern.compile("\\.(eot|ttf|woff|woff2|js|css).*$");
-        System.out.println(pattern.matcher(s).find());
-    }
 
 
 }
