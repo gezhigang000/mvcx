@@ -7,6 +7,8 @@ import guda.mvcx.core.factory.GuiceBeanFactory;
 import guda.mvcx.core.util.JsonConfigUtil;
 import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Vertx;
+import io.vertx.core.VertxOptions;
+import io.vertx.core.dns.AddressResolverOptions;
 import io.vertx.core.impl.Args;
 import io.vertx.core.impl.VertxFactoryImpl;
 import io.vertx.core.json.JsonObject;
@@ -21,6 +23,8 @@ public class ServerStart {
 
     public static void main(String[] sargs){
 
+        //System.setProperty("java.net.preferIPv4Stack","true");
+        //System.setProperty("java.net.preferIPv6Addresses","true");
         Args args = new Args(sargs);
         String confArg = args.map.get("-conf");
         if(confArg==null){
@@ -44,6 +48,7 @@ public class ServerStart {
         deploymentOptions.setConfig(config);
 
         AutoVerticle autoVerticle=new AutoVerticle(appContext);
+
         vertx.deployVerticle(autoVerticle,deploymentOptions,res -> {
             if (res.succeeded()) {
                 System.out.println("Deployment id is: " + res.result());

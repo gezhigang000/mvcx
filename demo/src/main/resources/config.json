@@ -19,7 +19,7 @@
     },
     "sys": {
       "app.logger.dir": "/Users/well/logs",
-      "app.logger.level": "info"
+      "app.logger.level": "trace"
     },
     "cookie":{
       "domain":"",
