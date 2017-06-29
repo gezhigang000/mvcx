@@ -15,6 +15,20 @@ public class JsonConfigUtil {
     public static final String serverKey="server";
 
     public static final String templateDirKey="template.dir";
+    public static final String assetsDirKey="assets.dir";
+
+    public static final String cookieKey="cookie";
+    public static final String cookieExcludeKey="excludePath";
+
+    public static final String authKey="auth";
+    public static final String envKey="env";
+    public static final String authExcludeKey="excludePath";
+    public static final String usePageAuthKey="usePageAuth";
+    public static final String pageAuthFailUrlKey="pageAuthFailUrl";
+
+    public static final String extendsKey="_extends";
+
+    public static final String assetsVersionKey ="asserts.version";
 
     public static JsonObject getConfig() {
         return getConfig("config.json");

@@ -9,21 +9,24 @@ import guda.mvcx.core.handle.PageAuthCheckHandler;
 import guda.mvcx.core.handle.RouteAction;
 import guda.mvcx.core.session.CookieStoreSessionImpl;
 import guda.mvcx.core.session.DefaultCookieHandlerImpl;
+import guda.mvcx.core.util.JsonConfigUtil;
 import guda.mvcx.core.util.PatternUtil;
 import io.vertx.core.AbstractVerticle;
+import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServer;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
-import io.vertx.ext.web.handler.BodyHandler;
-import io.vertx.ext.web.handler.SessionHandler;
-import io.vertx.ext.web.handler.StaticHandler;
+import io.vertx.ext.web.handler.*;
 import io.vertx.ext.web.sstore.LocalSessionStore;
 import io.vertx.ext.web.sstore.SessionStore;
 import io.vertx.ext.web.templ.TemplateEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Created by well on 2017/3/20.
@@ -42,29 +45,49 @@ public class AutoVerticle extends AbstractVerticle {
     public void start() throws Exception {
         Router router = Router.router(vertx);
 
-        router.route().handler(new DefaultCookieHandlerImpl());
-
-        SessionStore store = LocalSessionStore.create(vertx);
-        SessionHandler sessionHandler = SessionHandler.create(store);
-        router.route().handler(sessionHandler);
-
-        JsonObject cookieConfig = config().getJsonObject("cookie");
-        router.route().handler(new CookieStoreSessionImpl(cookieConfig.getString("domain"), cookieConfig.getString("path"),
-                cookieConfig.getBoolean("secure"), cookieConfig.getBoolean("httpOnly"), cookieConfig.getLong("maxAge"),
-                cookieConfig.getString("sessionKey"), cookieConfig.getString("checkKey"), cookieConfig.getString("encryptSalt")));
+        router.route("/assets/*").handler(CorsHandler.create("*").allowedMethod(HttpMethod.GET));
 
         StaticHandler staticHandler = StaticHandler.create();
         staticHandler.setAllowRootFileSystemAccess(true);
         staticHandler.setWebRoot(config().getString("assets.dir"));
-        staticHandler.setCachingEnabled(false);
+        if ("env".equals(config().getString(JsonConfigUtil.envKey)) || "test".equals(config().getString(JsonConfigUtil.envKey))) {
+            staticHandler.setCachingEnabled(false);
+        }
+
         router.route("/assets/*").handler(staticHandler);
 
+        router.route().handler(new DefaultCookieHandlerImpl());
+
+        JsonObject cookieConfig = config().getJsonObject(JsonConfigUtil.cookieKey);
+
+        //默认六小时
+        long sessionTimeOut = 6 * 60 * 60 * 1000;
+        SessionStore store = LocalSessionStore.create(vertx);
+        if (cookieConfig.getLong("maxAge").longValue() > 0) {
+            sessionTimeOut = cookieConfig.getLong("maxAge") * 1000;
+        }
+        SessionHandler sessionHandler = SessionHandler.create(store);
+        sessionHandler.setSessionTimeout(sessionTimeOut);
+        router.route().handler(sessionHandler);
+
+
+        router.route().handler(new CookieStoreSessionImpl(cookieConfig.getString("domain"), cookieConfig.getString("path"),
+                cookieConfig.getBoolean("secure"), cookieConfig.getBoolean("httpOnly"), cookieConfig.getLong("maxAge"),
+                cookieConfig.getString("sessionKey"), cookieConfig.getString("checkKey"), cookieConfig.getString("encryptSalt"), getCookieExcludePath(cookieConfig)));
+
         //page auth
-        if (config().getBoolean("usePageAuth") && config().getString("pageAuthFailUrl") != null) {
-            router.route().handler(new PageAuthCheckHandler(config().getString("pageAuthFailUrl")));
+        JsonObject authConfig = config().getJsonObject(JsonConfigUtil.authKey);
+        if (authConfig != null && authConfig.getBoolean(JsonConfigUtil.usePageAuthKey) && authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey) != null) {
+            router.route().handler(new PageAuthCheckHandler(authConfig.getString(JsonConfigUtil.pageAuthFailUrlKey), getAuthExcludePath(authConfig)));
         }
         //page auth end
         router.route().handler(BodyHandler.create());
+
+        //必须在CookieStoreSessionImpl，BodyHandler后面执行
+        CSRFHandler csrfHandler = CSRFHandler.create(UUID.randomUUID().toString());
+        csrfHandler.setTimeout(sessionTimeOut);
+        router.route().handler(csrfHandler);
+
         TemplateEngine engine = new ExtFreeMarkerEngineImpl(config());
         List<RouteAction> routeList = appContext.getAllRouteActionList();
         routeList.forEach(routeAction -> {
@@ -108,6 +131,31 @@ public class AutoVerticle extends AbstractVerticle {
         HttpServer server = vertx.createHttpServer();
         server.requestHandler(router::accept).listen(config().getInteger("http.port"));
     }
+
+    private List<String> getCookieExcludePath(JsonObject cookieConfig) {
+        if (cookieConfig == null) {
+            return Collections.emptyList();
+        }
+        JsonArray jsonArray = cookieConfig.getJsonArray(JsonConfigUtil.cookieExcludeKey);
+        if (jsonArray == null) {
+            return Collections.emptyList();
+        }
+        return jsonArray.getList();
+
+    }
+
+    private List<String> getAuthExcludePath(JsonObject authConfig) {
+        if (authConfig == null) {
+            return Collections.emptyList();
+        }
+        JsonArray jsonArray = authConfig.getJsonArray(JsonConfigUtil.authExcludeKey);
+        if (jsonArray == null) {
+            return Collections.emptyList();
+        }
+        return jsonArray.getList();
+
+    }
+
 
 
 }
